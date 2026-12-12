@@ -76,6 +76,11 @@ CRONOGRAMA = [
         "dias": [6],  # domingo
         "horas": ["07:00"],
     },
+    {
+        "nombre": "Busqueda acuatica",
+        "dias": [5],  # sábado
+        "horas": ["20:00"],
+    },
 ]
 
 app = Flask("")

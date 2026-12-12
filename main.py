@@ -1,10 +1,12 @@
 import discord
 from discord.ext import tasks, commands
 from datetime import datetime, timezone
+import os
 from flask import Flask
 from threading import Thread
 
-TOKEN = 'MTU4MTA0NzIxMDMxNzg1MjE5NQ.GUpXep.alFmbNmDF2BYGz1oVVoQnHHJG1fmMc_rv5KCXY'
+# Tomamos el Token de forma segura desde las variables de Render
+TOKEN = os.getenv('DISCORD_TOKEN')
 ID_CANAL_ALERTAS = 158138285059431766
 
 app = Flask('')

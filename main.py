@@ -1,9 +1,12 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Thread
 import discord
 from discord.ext import commands, tasks
 from flask import Flask
+
+# Zona horaria oficial de Argentina (UTC-3)
+HORA_ARG = timezone(timedelta(hours=-3))
 
 # Tomamos el Token de forma segura desde el panel de Render
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -14,72 +17,77 @@ CRONOGRAMA = [
     {
         "nombre": "Robo a negocio",
         "dias": [0, 2, 4, 6],  # lunes, miércoles, viernes, domingos
-        "horas": ["00:00", "12:00"],
+        "horas": ["21:00", "15:00"],
     },
     {
         "nombre": "Lancha Encallada",
         "dias": [0, 1, 4, 6],  # lunes, martes, viernes, domingos
-        "horas": ["02:00", "16:00", "18:00", "20:00"],
+        "horas": ["23:00", "13:00", "15:00", "17:00"],
     },
     {
         "nombre": "Elaboración de Metanfetamina Dia #1",
         "dias": [0],  # lunes
-        "horas": ["07:00"],
+        "horas": ["04:00"],
     },
     {
         "nombre": "Elaboración de Metanfetamina Dia #2",
         "dias": [2],  # miércoles
-        "horas": ["07:00"],
+        "horas": ["04:00"],
     },
     {
         "nombre": "Elaboración de Metanfetamina Dia #3",
         "dias": [4],  # viernes
-        "horas": ["07:00"],
+        "horas": ["04:00"],
     },
     {
         "nombre": "Reparto de químicos",
         "dias": [0, 3],  # lunes, jueves
-        "horas": ["14:00"],
+        "horas": ["11:00"],
     },
     {
         "nombre": "Reparto aéreo",
         "dias": [1, 4],  # martes, viernes
-        "horas": ["09:00", "17:00", "22:00"],
+        "horas": ["06:00", "14:00", "19:00"],
     },
     {
         "nombre": "Mantenimiento de maquinas",
         "dias": [2, 4, 6],  # miércoles, viernes, domingo
-        "horas": ["19:00"],
+        "horas": ["16:00"],
     },
     {
         "nombre": "Trafico de órganos",
         "dias": [1],  # martes
-        "horas": ["19:00"],
+        "horas": ["16:00"],
     },
     {
         "nombre": "Mantenimiento de secuestrado",
         "dias": [0],  # lunes
-        "horas": ["16:00"],
+        "horas": ["13:00"],
     },
     {
         "nombre": "Misión de trafico aéreo",
         "dias": [4, 6],  # viernes, domingo
-        "horas": ["01:00", "10:00", "14:00"],
+        "horas": ["22:00", "07:00", "11:00"],
     },
     {
         "nombre": "Misión de trafico ilegal avanzado",
         "dias": [1, 2, 6],  # martes, miércoles, domingo
-        "horas": ["07:00", "14:00", "21:00"],
+        "horas": ["04:00", "11:00", "18:00"],
     },
     {
         "nombre": "Dia de recompensa",
         "dias": [6],  # domingo
-        "horas": ["07:00"],
+        "horas": ["04:00"],
     },
     {
-        "nombre": "Busqueda acuatica",
+        "nombre": "Trafico multiple",
         "dias": [5],  # sábado
-        "horas": ["20:00"],
+        "horas": ["18:00"],
+    },
+    {
+        "nombre": "Arraza con sus vehiculos",
+        "dias": [5],  # sábado
+        "horas": ["18:00"],
     },
 ]
 
@@ -109,7 +117,8 @@ alertas_enviadas = {}
 
 @bot.event
 async def on_ready():
-    print(f"Bot conectado con éxito: {bot.user.name}")
+    ahora_arg = datetime.now(HORA_ARG).strftime("%Y-%m-%d %H:%M:%S %Z")
+    print(f"Bot conectado con éxito: {bot.user.name} | Hora ARG (UTC-3): {ahora_arg}")
     if not revisar_horarios.is_running():
         revisar_horarios.start()
 
@@ -120,11 +129,12 @@ async def revisar_horarios():
     if canal is None:
         try:
             canal = await bot.fetch_channel(ID_CANAL_ALERTAS)
-        except discord.HTTPException:
+        except discord.HTTPException as e:
+            print(f"No se pudo acceder al canal {ID_CANAL_ALERTAS}: {e}")
             return
 
-    ahora_utc = datetime.now(timezone.utc)
-    dia_actual = ahora_utc.weekday()
+    ahora_arg = datetime.now(HORA_ARG)
+    dia_actual = ahora_arg.weekday()
 
     for actividad in CRONOGRAMA:
         if dia_actual not in actividad["dias"]:
@@ -134,13 +144,14 @@ async def revisar_horarios():
 
         for h_actividad in actividad["horas"]:
             hora_num, minuto_num = map(int, h_actividad.split(":"))
-            fecha_actividad = ahora_utc.replace(
+            fecha_actividad = ahora_arg.replace(
                 hour=hora_num, minute=minuto_num, second=0, microsecond=0
             )
+            ts = int(fecha_actividad.timestamp())
 
-            minutos_restantes = (fecha_actividad - ahora_utc).total_seconds() / 60
+            minutos_restantes = (fecha_actividad - ahora_arg).total_seconds() / 60
 
-            clave_alerta = f"{nombre}_{h_actividad}_{ahora_utc.strftime('%Y-%m-%d')}"
+            clave_alerta = f"{nombre}_{h_actividad}_{ahora_arg.strftime('%Y-%m-%d')}"
             if clave_alerta not in alertas_enviadas:
                 alertas_enviadas[clave_alerta] = {
                     "30m": False,
@@ -148,23 +159,26 @@ async def revisar_horarios():
                     "activa": False,
                 }
 
-            if 29.0 <= minutos_restantes < 30.5 and not alertas_enviadas[clave_alerta]["30m"]:
-                await canal.send(
-                    f"⏳ **¡Atención @everyone!** Faltan **30 minutos** para la actividad: **{nombre}** (`{h_actividad} UTC`). ¡Vayan preparándose!"
-                )
-                alertas_enviadas[clave_alerta]["30m"] = True
+            try:
+                if 29.0 <= minutos_restantes < 30.5 and not alertas_enviadas[clave_alerta]["30m"]:
+                    await canal.send(
+                        f"⏳ **¡Atención @everyone!** Faltan **30 minutos** (<t:{ts}:R>) para la actividad: **{nombre}** (<t:{ts}:t> hora local). ¡Vayan preparándose!"
+                    )
+                    alertas_enviadas[clave_alerta]["30m"] = True
 
-            elif 14.0 <= minutos_restantes < 15.5 and not alertas_enviadas[clave_alerta]["15m"]:
-                await canal.send(
-                    f"⚠️ **¡Recordatorio @everyone!** Faltan **15 minutos** para la actividad: **{nombre}** (`{h_actividad} UTC`). Conéctense al servidor."
-                )
-                alertas_enviadas[clave_alerta]["15m"] = True
+                elif 14.0 <= minutos_restantes < 15.5 and not alertas_enviadas[clave_alerta]["15m"]:
+                    await canal.send(
+                        f"⚠️ **¡Recordatorio @everyone!** Faltan **15 minutos** (<t:{ts}:R>) para la actividad: **{nombre}** (<t:{ts}:t> hora local). Conéctense al servidor."
+                    )
+                    alertas_enviadas[clave_alerta]["15m"] = True
 
-            elif -0.5 <= minutos_restantes < 1.0 and not alertas_enviadas[clave_alerta]["activa"]:
-                await canal.send(
-                    f"🚀 **¡ACCIÓN @everyone!** La actividad **{nombre}** de las `{h_actividad} UTC` ya está **ACTIVA**. ¡A jugar!"
-                )
-                alertas_enviadas[clave_alerta]["activa"] = True
+                elif -0.5 <= minutos_restantes < 1.0 and not alertas_enviadas[clave_alerta]["activa"]:
+                    await canal.send(
+                        f"🚀 **¡ACCIÓN @everyone!** La actividad **{nombre}** de las <t:{ts}:t> ya está **ACTIVA**. ¡A jugar!"
+                    )
+                    alertas_enviadas[clave_alerta]["activa"] = True
+            except discord.HTTPException as e:
+                print(f"Error al enviar alerta de '{nombre}' ({h_actividad}): {e}")
 
 
 if __name__ == "__main__":
